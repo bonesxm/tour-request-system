@@ -3,6 +3,7 @@ import csv
 import hashlib
 import hmac
 import io
+import json
 import os
 import secrets
 import sqlite3
@@ -15,33 +16,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from ai_module.ai_model import analyze_with_ai
-from fastapi.concurrency import run_in_threadpool
-
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.environ.get('TOUR_DB_PATH', str(ROOT / 'tour_requests.db')))
-app = FastAPI(title='Tour Request System', version='1.0.0', docs_url='/api/docs')
+app = FastAPI(title='Tour Request System', version='3.1.0', docs_url='/api/docs')
 STATUSES = ['Новая', 'В обработке', 'Подтверждена', 'Завершена', 'Отменена']
-
-
-class AIRequestInput(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
-
-
-@app.post("/api/ai/analyze")
-async def analyze_ai_request(data: AIRequestInput):
-    try:
-        result = await run_in_threadpool(
-            analyze_with_ai,
-            data.text
-        )
-        return result
-    except Exception:
-        raise HTTPException(
-            status_code=503,
-            detail="ИИ временно недоступен. Проверьте Ollama."
-        )
-
 
 @contextmanager
 def db():
@@ -73,8 +51,18 @@ def pw_check(password, stored):
 def now():
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
+# Additive migration: existing requests, managers and passwords stay intact.
+TRIP_COLUMNS = {
+    'adults_count': 'INTEGER', 'children_count': 'INTEGER',
+    'child_ages': "TEXT NOT NULL DEFAULT '[]'", 'departure_city': "TEXT NOT NULL DEFAULT ''",
+    'trip_type': "TEXT NOT NULL DEFAULT ''", 'hotel_category': "TEXT NOT NULL DEFAULT ''",
+    'meal_plan': "TEXT NOT NULL DEFAULT ''", 'transport': "TEXT NOT NULL DEFAULT ''",
+    'rooms_count': 'INTEGER', 'priority': "TEXT NOT NULL DEFAULT 'Обычный'",
+    'follow_up_date': 'TEXT', 'source': "TEXT NOT NULL DEFAULT ''",
+    'hotel_name': "TEXT NOT NULL DEFAULT ''", 'internal_note': "TEXT NOT NULL DEFAULT ''"
+}
+
 def initialize():
-    first_run = not DB.exists()
     with db() as c:
         c.executescript('''
         CREATE TABLE IF NOT EXISTS managers (
@@ -113,36 +101,26 @@ def initialize():
         CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status_id);
         CREATE INDEX IF NOT EXISTS idx_requests_client ON requests(client_id);
         ''')
+        existing = {r['name'] for r in c.execute('PRAGMA table_info(requests)')}
+        for name, definition in TRIP_COLUMNS.items():
+            if name not in existing:
+                c.execute(f'ALTER TABLE requests ADD COLUMN {name} {definition}')
         for s in STATUSES:
             c.execute('INSERT OR IGNORE INTO statuses(name) VALUES (?)', (s,))
+        c.execute("CREATE TABLE IF NOT EXISTS login_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until INTEGER NOT NULL)")
         if not c.execute('SELECT 1 FROM managers LIMIT 1').fetchone():
-            password = os.environ.get('TOUR_ADMIN_PASSWORD', 'demo1234')
-            c.execute('INSERT INTO managers(name,email,password_hash,role) VALUES(?,?,?,?)',
-                      ('Администратор', 'admin@tour.local', pw_hash(password), 'admin'))
-        if first_run and os.environ.get('TOUR_SEED_DEMO', '1') == '1' and not c.execute('SELECT 1 FROM requests LIMIT 1').fetchone():
-            names = [('Алия Садыкова','+7 700 000 01 01','aliya@example.test'),
-                     ('Данияр Омаров','+7 700 000 02 02','daniyar@example.test'),
-                     ('Аружан Ермекова','+7 700 000 03 03','aruzhan@example.test'),
-                     ('Мадина Серикова','+7 700 000 04 04','madina@example.test'),
-                     ('Тимур Абдрахманов','+7 700 000 05 05','timur@example.test')]
-            for name, phone, email in names:
-                c.execute('INSERT INTO clients(name,phone,email,created_at) VALUES(?,?,?,?)', (name,phone,email,now()))
-            items=[(1,2,'Анталья, Турция',2,650000,'Семейный отдых',7),
-                   (2,1,'Дубай, ОАЭ',2,920000,'Отель 5 звёзд',5),
-                   (3,3,'Бали, Индонезия',2,1480000,'Медовый месяц',3),
-                   (4,4,'Тбилиси, Грузия',3,470000,'Экскурсии',2),
-                   (5,1,'Пхукет, Таиланд',2,1100000,'У моря',1),
-                   (1,5,'Стамбул, Турция',1,380000,'Сити-тур',0)]
-            for client,status,dest,count,budget,wishes,days in items:
-                ts=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat(timespec='seconds')
-                c.execute('''INSERT INTO requests(client_id,manager_id,status_id,destination,tourists_count,budget,wishes,created_at,updated_at)
-                    VALUES(?,1,?,?,?,?,?,?,?)''',(client,status,dest,count,budget,wishes,ts,ts))
+            password = os.environ.get('TOUR_ADMIN_PASSWORD')
+            if password:
+                if len(password) < 12 or password == 'demo1234':
+                    raise RuntimeError('TOUR_ADMIN_PASSWORD must contain at least 12 characters')
+                c.execute('INSERT INTO managers(name,email,password_hash,role) VALUES(?,?,?,?)',
+                          (os.environ.get('TOUR_ADMIN_NAME','Администратор'), os.environ.get('TOUR_ADMIN_EMAIL','admin@tour.local').strip().lower(), pw_hash(password), 'admin'))
 
 initialize()
 
 class Login(BaseModel):
-    email: str
-    password: str
+    email: str = Field(min_length=3,max_length=254)
+    password: str = Field(min_length=1,max_length=128)
 
 class RequestData(BaseModel):
     client_name: str = Field(min_length=2,max_length=150)
@@ -153,6 +131,20 @@ class RequestData(BaseModel):
     end_date: Optional[date] = None
     budget: Optional[float] = Field(default=None,ge=0,le=9999999999)
     tourists_count: int = Field(default=1,ge=1,le=1000)
+    adults_count: Optional[int] = Field(default=None,ge=1,le=1000)
+    children_count: Optional[int] = Field(default=None,ge=0,le=100)
+    child_ages: list[int] = Field(default_factory=list,max_length=100)
+    departure_city: str = Field(default='',max_length=150)
+    trip_type: str = Field(default='',max_length=60)
+    hotel_category: str = Field(default='',max_length=40)
+    meal_plan: str = Field(default='',max_length=40)
+    transport: str = Field(default='',max_length=60)
+    rooms_count: Optional[int] = Field(default=None,ge=1,le=1000)
+    priority: str = 'Обычный'
+    follow_up_date: Optional[date] = None
+    source: str = Field(default='',max_length=60)
+    hotel_name: str = Field(default='',max_length=150)
+    internal_note: str = Field(default='',max_length=3000)
     wishes: str = Field(default='',max_length=3000)
     status: str = Field(default='Новая')
     manager_id: Optional[int] = None
@@ -160,12 +152,26 @@ class RequestData(BaseModel):
     @field_validator('email')
     @classmethod
     def clean_email(cls, v):
-        return v.strip().lower() or None if v is not None else None
+        v = v.strip().lower() if v else None
+        if v and ('@' not in v or any(ch.isspace() for ch in v)): raise ValueError('Некорректный email')
+        return v or None
 
     @model_validator(mode='after')
     def validate_dates(self):
+        if len(self.client_name.strip()) < 2 or len(self.destination.strip()) < 2: raise ValueError('Заполните имя клиента и направление')
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValueError('Дата окончания раньше даты начала')
+        if self.adults_count is not None or self.children_count is not None:
+            if self.adults_count is None or self.children_count is None:
+                raise ValueError('Укажите взрослых и детей')
+            self.tourists_count = self.adults_count + self.children_count
+            if self.tourists_count > 1000: raise ValueError('Максимум 1000 туристов')
+            if len(self.child_ages) != self.children_count or any(a < 0 or a > 17 for a in self.child_ages):
+                raise ValueError('Укажите возраст каждого ребёнка от 0 до 17 лет')
+        elif self.child_ages:
+            raise ValueError('Укажите состав туристов')
+        if self.priority not in ('Обычный','Высокий','Срочный'):
+            raise ValueError('Неизвестный приоритет')
         if self.status not in STATUSES:
             raise ValueError('Неизвестный статус')
         return self
@@ -176,7 +182,7 @@ class StatusData(BaseModel):
 class ManagerData(BaseModel):
     name: str = Field(min_length=2,max_length=150)
     email: str = Field(min_length=5,max_length=254)
-    password: str = Field(min_length=8,max_length=128)
+    password: str = Field(min_length=12,max_length=128)
 
 def user(request:Request):
     token=request.cookies.get('tour_session')
@@ -214,13 +220,24 @@ def login(body:Login,response:Response,request:Request):
     origin=request.headers.get('origin')
     if origin and __import__('urllib.parse',fromlist=['urlsplit']).urlsplit(origin).netloc != request.headers.get('host',''):
         raise HTTPException(403,'Недопустимый Origin')
+    import time
+    key = hashlib.sha256((request.client.host if request.client else 'unknown').encode()).hexdigest()
+    stamp = int(time.time())
     with db() as c:
+        c.execute('DELETE FROM login_limits WHERE until<=?',(stamp,))
+        limit=c.execute('SELECT attempts FROM login_limits WHERE key=?',(key,)).fetchone()
+        if limit and limit['attempts']>=8: raise HTTPException(429,'Слишком много попыток. Повторите через 15 минут.')
         m=c.execute('SELECT * FROM managers WHERE email=? AND active=1',(body.email.lower().strip(),)).fetchone()
-        if not m or not pw_check(body.password,m['password_hash']):
-            raise HTTPException(401,'Неверный email или пароль')
-        token=secrets.token_urlsafe(40)
-        expires=(datetime.now(timezone.utc)+timedelta(hours=12)).isoformat(timespec='seconds')
-        c.execute('INSERT INTO sessions VALUES (?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),m['id'],expires))
+        valid=pw_check(body.password,m['password_hash']) if m else pw_check(body.password,'00'*16+'$'+'00'*32)
+        if not m or not valid:
+            c.execute('INSERT INTO login_limits VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts=attempts+1',(key,stamp+900))
+        else:
+            c.execute('DELETE FROM login_limits WHERE key=?',(key,))
+            c.execute('DELETE FROM sessions WHERE expires<=?',(now(),))
+            token=secrets.token_urlsafe(40)
+            expires=(datetime.now(timezone.utc)+timedelta(hours=12)).isoformat(timespec='seconds')
+            c.execute('INSERT INTO sessions VALUES (?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),m['id'],expires))
+    if not m or not valid: raise HTTPException(401,'Неверный email или пароль')
     response.set_cookie('tour_session',token,httponly=True,samesite='strict',secure=os.environ.get('TOUR_HTTPS')=='1',max_age=43200)
     return {'id':m['id'],'name':m['name'],'email':m['email'],'role':m['role']}
 
@@ -229,7 +246,7 @@ def logout(request:Request,response:Response):
     token=request.cookies.get('tour_session')
     if token:
         with db() as c:c.execute('DELETE FROM sessions WHERE token_hash=?',(hashlib.sha256(token.encode()).hexdigest(),))
-    response.delete_cookie('tour_session')
+    response.delete_cookie('tour_session',httponly=True,samesite='strict',secure=os.environ.get('TOUR_HTTPS')=='1')
     return {'ok':True}
 
 @app.get('/api/me')
@@ -243,11 +260,14 @@ def meta(request:Request):
     return {'statuses':STATUSES,'managers':managers}
 
 def full_requests(c, where='',params=()):
-    return [dict(x) for x in c.execute('''SELECT r.*,c.name AS client_name,c.phone,c.email,
+    rows = [dict(x) for x in c.execute('''SELECT r.*,c.name AS client_name,c.phone,c.email,
         m.name AS manager_name,s.name AS status FROM requests r
         JOIN clients c ON c.id=r.client_id
         LEFT JOIN managers m ON m.id=r.manager_id JOIN statuses s ON s.id=r.status_id
         '''+where+' ORDER BY r.created_at DESC, r.id DESC',params)]
+    for row in rows:
+        row['child_ages'] = json.loads(row['child_ages'] or '[]')
+    return rows
 
 @app.get('/api/requests')
 def list_requests(request:Request,search:str='',status:str='',sort:str='newest'):
@@ -297,6 +317,17 @@ def write_request(c,data,u,request_id=None):
                 (client_id,manager_id,status_id,data.destination.strip(),str(data.start_date) if data.start_date else None,
                  str(data.end_date) if data.end_date else None,data.budget,data.tourists_count,data.wishes.strip(),now(),now()))
         request_id=cur.lastrowid;action='Создана заявка'
+    extra = data.model_dump(include=set(TRIP_COLUMNS), mode='json')
+    extra['child_ages'] = json.dumps(extra['child_ages'])
+    # Legacy API clients do not send these fields; preserve existing values on edit.
+    if action == 'Обновлена заявка':
+        extra = {k:v for k,v in extra.items() if k in data.model_fields_set or (k=='child_ages' and ('adults_count' in data.model_fields_set or 'children_count' in data.model_fields_set))}
+        if 'adults_count' not in extra and 'children_count' not in extra:
+            previous = c.execute('SELECT adults_count,children_count FROM requests WHERE id=?',(request_id,)).fetchone()
+            if previous['adults_count'] is not None and previous['adults_count'] + previous['children_count'] != data.tourists_count:
+                extra.update(adults_count=None,children_count=None,child_ages='[]')
+    if extra:
+        c.execute('UPDATE requests SET '+','.join(k+'=?' for k in extra)+' WHERE id=?',(*extra.values(),request_id))
     c.execute('INSERT INTO activity(request_id,manager_id,action,created_at) VALUES(?,?,?,?)',(request_id,u['id'],action,now()))
     return request_id
 
@@ -305,7 +336,7 @@ def create_request(body:RequestData,request:Request):
     u=protect(request)
     with db() as c:
         try:rid=write_request(c,body,u)
-        except sqlite3.IntegrityError as e:raise HTTPException(409,'Конфликт данных: '+str(e))
+        except sqlite3.IntegrityError as e:raise HTTPException(409,'Конфликт данных клиента: проверьте email')
     return {'id':rid}
 
 @app.put('/api/requests/{request_id}')
@@ -313,7 +344,7 @@ def edit_request(request_id:int,body:RequestData,request:Request):
     u=protect(request)
     with db() as c:
         try:rid=write_request(c,body,u,request_id)
-        except sqlite3.IntegrityError as e:raise HTTPException(409,'Конфликт данных: '+str(e))
+        except sqlite3.IntegrityError as e:raise HTTPException(409,'Конфликт данных клиента: проверьте email')
     return {'id':rid}
 
 @app.patch('/api/requests/{request_id}/status')
@@ -360,9 +391,9 @@ def export_csv(request:Request):
     with db() as c:rows=full_requests(c)
     buffer=io.StringIO();buffer.write('\ufeff')
     writer=csv.writer(buffer)
-    writer.writerow(['ID','Клиент','Телефон','Email','Направление','Статус','Менеджер','Начало','Окончание','Бюджет (₸)','Туристов','Пожелания','Создано'])
+    writer.writerow(['ID','Клиент','Телефон','Email','Направление','Статус','Менеджер','Начало','Окончание','Бюджет (₸)','Туристов','Пожелания','Создано','Взрослых','Детей','Возраст детей','Город вылета','Тип тура','Отель','Категория','Питание','Транспорт','Номеров','Приоритет','Связаться','Источник','Внутренняя заметка'])
     for r in rows:
-        writer.writerow([r['id'],r['client_name'],r['phone'],r['email'],r['destination'],r['status'],r['manager_name'],r['start_date'],r['end_date'],r['budget'],r['tourists_count'],r['wishes'],r['created_at']])
+        writer.writerow([csv_safe(r[k]) for k in ('id','client_name','phone','email','destination','status','manager_name','start_date','end_date','budget','tourists_count','wishes','created_at','adults_count','children_count','child_ages','departure_city','trip_type','hotel_name','hotel_category','meal_plan','transport','rooms_count','priority','follow_up_date','source','internal_note')])
     return Response(buffer.getvalue(),media_type='text/csv; charset=utf-8',headers={'Content-Disposition':'attachment; filename="tour_requests.csv"'})
 
 @app.get('/api/managers')
@@ -380,3 +411,51 @@ def add_manager(body:ManagerData,request:Request):
                  (body.name.strip(),body.email.strip().lower(),pw_hash(body.password),'manager'))
         except sqlite3.IntegrityError:raise HTTPException(409,'Email уже используется')
     return {'id':cur.lastrowid}
+
+
+def csv_safe(value):
+    if isinstance(value,str) and value.lstrip().startswith(('=','+','-','@','\t','\r')): return "'"+value
+    return value
+
+@app.get('/api/clients')
+def clients(request:Request):
+    user(request)
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT c.*,COUNT(r.id) AS request_count FROM clients c LEFT JOIN requests r ON r.client_id=c.id GROUP BY c.id ORDER BY c.name")]
+
+@app.get('/api/health')
+def health():
+    with db() as c: c.execute('SELECT 1').fetchone()
+    return {'status':'ok'}
+
+class PasswordData(BaseModel):
+    current_password: str = Field(min_length=1,max_length=128)
+    new_password: str = Field(min_length=12,max_length=128)
+
+@app.post('/api/password')
+def change_password(body:PasswordData,request:Request,response:Response):
+    u=protect(request)
+    with db() as c:
+        stored=c.execute('SELECT password_hash FROM managers WHERE id=?',(u['id'],)).fetchone()[0]
+        if not pw_check(body.current_password,stored): raise HTTPException(400,'Текущий пароль неверен')
+        c.execute('UPDATE managers SET password_hash=? WHERE id=?',(pw_hash(body.new_password),u['id']))
+        c.execute('DELETE FROM sessions WHERE manager_id=?',(u['id'],))
+    response.delete_cookie('tour_session',httponly=True,samesite='strict',secure=os.environ.get('TOUR_HTTPS')=='1')
+    return {'ok':True}
+
+@app.middleware('http')
+async def response_headers(request:Request,call_next):
+    response=await call_next(request)
+    response.headers['X-Content-Type-Options']='nosniff'
+    response.headers['X-Frame-Options']='DENY'
+    response.headers['Referrer-Policy']='same-origin'
+    if request.url.path.startswith('/api') and request.url.path not in ('/api/docs','/api/openapi.json'):
+        response.headers['Cache-Control']='no-store'
+    if request.url.path == '/':
+        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    return response
+
+from crm import register
+register(app, db, user, protect, full_requests, now)
+@app.get('/crm.js')
+def crm_script(): return FileResponse(ROOT/'static'/'crm.js',media_type='application/javascript')

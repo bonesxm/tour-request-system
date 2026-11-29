@@ -15,3 +15,14 @@ __pycache__/
 *.db-wal
 .env
 .vs/
+
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+.env
+uploads/
+.pytest_cache/

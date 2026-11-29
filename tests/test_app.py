@@ -5,7 +5,6 @@ from pathlib import Path
 fd, path = tempfile.mkstemp(suffix='.db')
 os.close(fd)
 os.environ['TOUR_DB_PATH'] = path
-os.environ['TOUR_SEED_DEMO'] = '0'
 os.environ['TOUR_ADMIN_PASSWORD'] = 'testpassword123'
 from fastapi.testclient import TestClient
 from app import app
