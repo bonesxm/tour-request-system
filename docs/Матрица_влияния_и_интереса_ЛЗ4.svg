@@ -1,1 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900"><style>text{font-family:Arial,sans-serif;fill:#17354b}.title{font-size:38px;font-weight:700}.sub{font-size:18px;fill:#526779}.axis{font-size:20px;font-weight:700}.head{font-size:21px;font-weight:700}.body{font-size:18px}.grid{stroke:#7894a5;stroke-width:2}</style><rect width="1400" height="900" fill="#f7fbfe"/><text x="700" y="54" text-anchor="middle" class="title">Матрица стейкхолдеров: влияние × интерес</text><text x="700" y="87" text-anchor="middle" class="sub">Оценка качественная; позиции подтвердить командой и заказчиком</text><text x="755" y="140" text-anchor="middle" class="axis">ИНТЕРЕС →</text><text x="480" y="177" text-anchor="middle" class="head">НИЗКИЙ / СРЕДНИЙ</text><text x="1030" y="177" text-anchor="middle" class="head">ВЫСОКИЙ</text><text transform="translate(75 490) rotate(-90)" text-anchor="middle" class="axis">ВЛИЯНИЕ ↑</text><text x="158" y="330" text-anchor="middle" class="head">ВЫСОКОЕ</text><text x="158" y="670" text-anchor="middle" class="head">СРЕДНЕЕ / НИЗКОЕ</text><rect x="220" y="200" width="535" height="290" fill="#e8f2f8" class="grid"/><rect x="755" y="200" width="535" height="290" fill="#dff0e3" class="grid"/><rect x="220" y="490" width="535" height="290" fill="#f1f5f7" class="grid"/><rect x="755" y="490" width="535" height="290" fill="#e5f3fb" class="grid"/><text x="250" y="245" class="head">ДЕРЖАТЬ УДОВЛЕТВОРЁННЫМИ</text><text x="250" y="292" class="body"><tspan x="250">• Администратор системы</tspan><tspan x="250" dy="34">• Ответственный за ИБ</tspan><tspan x="250" dy="34">• Преподаватель — учебная приёмка</tspan></text><text x="785" y="245" class="head">УПРАВЛЯТЬ ПЛОТНО</text><text x="785" y="292" class="body"><tspan x="785">• Маканова Г.Т. — бизнес-заказчик</tspan></text><text x="250" y="535" class="head">НАБЛЮДАТЬ</text><text x="250" y="580" class="body"><tspan x="250">• Клиенты — внешние лица / субъекты ПДн</tspan><tspan x="250" dy="32">• Не входят и не работают в системе</tspan></text><text x="785" y="535" class="head">ВОВЛЕКАТЬ / ИНФОРМИРОВАТЬ</text><text x="785" y="580" class="body"><tspan x="785">• Менеджеры Oneway_kz — пользователи системы</tspan></text><text x="220" y="830" class="sub">Основная команда — исполнители; её взаимодействие описано в плане коммуникаций, а не в матрице стейкхолдеров.</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="720" viewBox="0 0 1760 720" role="img" aria-labelledby="title desc">
+<title id="title">Матрица влияния и интереса TourFlow</title>
+<desc id="desc">Четыре группы стейкхолдеров по влиянию и интересу. Менеджеры агентства — пользователи системы.</desc>
+<g font-family="Arial, sans-serif">
+<rect x="0" y="0" width="1760" height="720" rx="0" fill="#FFFFFF"/>
+<text x="1024" y="54" font-size="32" font-weight="700" fill="#086963" text-anchor="middle">ИНТЕРЕС К РЕЗУЛЬТАТУ →</text>
+<text x="571" y="111" font-size="32" font-weight="700" fill="#123149" text-anchor="middle">Низкий или средний</text>
+<text x="1339" y="111" font-size="32" font-weight="700" fill="#123149" text-anchor="middle">Высокий</text>
+<text x="0" y="156" font-size="29" font-weight="700" fill="#086963">ВЛИЯНИЕ</text>
+<text x="0" y="250" font-size="29" font-weight="700" fill="#123149">Высокое</text>
+<text x="0" y="541" font-size="29" font-weight="700" fill="#123149">Среднее</text>
+<text x="0" y="580" font-size="29" font-weight="700" fill="#123149">или низкое</text>
+<rect x="182" y="138" width="755" height="258" rx="18" fill="#EEF4F8" stroke="#CBD9E2" stroke-width="2"/>
+<text x="212" y="197" font-size="35" font-weight="700" fill="#143650">Держать удовлетворёнными</text>
+<circle cx="220" cy="247" r="4" fill="#086963"/>
+<text x="239" y="257" font-size="28" font-weight="400" fill="#4B5F71">Администратор системы</text>
+<circle cx="220" cy="293" r="4" fill="#086963"/>
+<text x="239" y="303" font-size="28" font-weight="400" fill="#4B5F71">Ответственный за информационную безопасность</text>
+<circle cx="220" cy="339" r="4" fill="#086963"/>
+<text x="239" y="349" font-size="28" font-weight="400" fill="#4B5F71">Преподаватель — учебная приёмка</text>
+<rect x="960" y="138" width="755" height="258" rx="18" fill="#DDF1EA" stroke="#CBD9E2" stroke-width="2"/>
+<text x="990" y="197" font-size="35" font-weight="700" fill="#143650">Поддерживать тесный контакт</text>
+<circle cx="998" cy="247" r="4" fill="#086963"/>
+<text x="1017" y="257" font-size="28" font-weight="400" fill="#4B5F71">Бизнес-заказчик — руководитель агентства</text>
+<rect x="182" y="420" width="755" height="258" rx="18" fill="#F3F6F8" stroke="#CBD9E2" stroke-width="2"/>
+<text x="212" y="479" font-size="35" font-weight="700" fill="#143650">Учитывать интересы</text>
+<circle cx="220" cy="529" r="4" fill="#086963"/>
+<text x="239" y="539" font-size="28" font-weight="400" fill="#4B5F71">Клиенты турагентства — внешняя сторона</text>
+<circle cx="220" cy="575" r="4" fill="#086963"/>
+<text x="239" y="585" font-size="28" font-weight="400" fill="#4B5F71">Менеджеры обрабатывают их данные</text>
+<rect x="960" y="420" width="755" height="258" rx="18" fill="#E4F0FA" stroke="#CBD9E2" stroke-width="2"/>
+<text x="990" y="479" font-size="35" font-weight="700" fill="#143650">Вовлекать и информировать</text>
+<circle cx="998" cy="529" r="4" fill="#086963"/>
+<text x="1017" y="539" font-size="28" font-weight="400" fill="#4B5F71">Менеджеры агентства — пользователи</text>
+<circle cx="998" cy="575" r="4" fill="#086963"/>
+<text x="1017" y="585" font-size="28" font-weight="400" fill="#4B5F71">Демонстрации и проверка рабочих сценариев</text>
+</g>
+</svg>
